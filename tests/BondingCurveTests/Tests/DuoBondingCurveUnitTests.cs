@@ -190,6 +190,24 @@ public class DuoBondingCurveUnitTests
     }
 
     [Fact]
+    public void CreateSale_TargetAtDeployFee_Faults()
+    {
+        BigInteger deployFee = Invoke(_engine, _bondingCurveHash, "getDeployFee").GetInteger();
+        var exception = Record.Exception(() =>
+            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee, 8000, "", "", "", ""));
+        Assert.NotNull(exception);
+    }
+
+    [Fact]
+    public void CreateSale_TargetAboveDeployFee_Succeeds()
+    {
+        BigInteger deployFee = Invoke(_engine, _bondingCurveHash, "getDeployFee").GetInteger();
+        var exception = Record.Exception(() =>
+            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee + 1, 8000, "", "", "", ""));
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void CreateSale_GraduationBpsTooLow_Faults()
     {
         string name = "TestToken";

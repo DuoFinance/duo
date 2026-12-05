@@ -142,15 +142,19 @@ public class MediumPriorityTests
     // ============================================
 
     [Fact]
-    public void PairTransfer_ZeroAmount_Fails()
+    public void PairTransfer_ZeroAmount_Succeeds()
     {
         var (e, f, r, a, b) = DeployCore();
         var p = DeployPair(e, f, a, b);
         AddLiquidity(e, r, a, b);
 
-        var ex = Assert.ThrowsAny<Exception>(() =>
-            Invoke(e, p, "transfer", Owner, User, BigInteger.Zero, null));
-        Assert.Contains("ASSERT", ex.Message);
+        BigInteger ownerBalance = Invoke(e, p, "balanceOf", Owner).GetInteger();
+        BigInteger userBalance = Invoke(e, p, "balanceOf", User).GetInteger();
+
+        var result = Invoke(e, p, "transfer", Owner, User, BigInteger.Zero, null);
+        Assert.True(result.GetBoolean());
+        Assert.Equal(ownerBalance, Invoke(e, p, "balanceOf", Owner).GetInteger());
+        Assert.Equal(userBalance, Invoke(e, p, "balanceOf", User).GetInteger());
     }
 
     [Fact]

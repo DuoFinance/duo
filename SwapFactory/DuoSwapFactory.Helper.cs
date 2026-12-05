@@ -13,6 +13,7 @@ namespace DuoSwapFactory
         #region Constants & Storage
         private const string SETTER_KEY = "Setter";
         private const string FEETO_KEY = "FeeTo";
+        private const string FEETO_FROZEN_KEY = "FeeToFrozen";
         private const string ROUTER_KEY = "Router";
         private const string BONDING_KEY = "Bonding";
         private const string GOVERNANCE_KEY = "GovernanceToken";
@@ -59,12 +60,29 @@ namespace DuoSwapFactory
             return address?.Length == 20 ? (UInt160)address : UInt160.Zero;
         }
 
+        [Safe]
+        public static bool IsFeeToFrozen() => StorageGet(FEETO_FROZEN_KEY)?.Length > 0;
+
         public static bool SetFeeTo(UInt160 feeTo)
         {
             Assert(feeTo.IsValid, "Invalid Address.");
             Assert(Runtime.CheckWitness(GetSetter()), "Forbidden.");
+            Assert(!IsFeeToFrozen(), "FEE_TO_FROZEN");
             StoragePut(FEETO_KEY, feeTo);
             onSetFeeTo(feeTo);
+            return true;
+        }
+
+        /// <summary>
+        /// Permanently freezes SetFeeTo. The setter remains available for
+        /// ClaimGAS / SetBNeo and other operational actions.
+        /// </summary>
+        public static bool RenounceFeeToSetter()
+        {
+            Assert(Runtime.CheckWitness(GetSetter()), "Forbidden.");
+            Assert(!IsFeeToFrozen(), "ALREADY_RENOUNCED");
+            Storage.Put(Storage.CurrentContext, FEETO_FROZEN_KEY, (BigInteger)1);
+            onFeeToRenounced();
             return true;
         }
         #endregion
@@ -215,6 +233,10 @@ namespace DuoSwapFactory
         [DisplayName("SetFeeTo")]
         public static event SetFeeToEvent onSetFeeTo;
         public delegate void SetFeeToEvent(UInt160 feeTo);
+
+        [DisplayName("FeeToRenounced")]
+        public static event FeeToRenouncedEvent onFeeToRenounced;
+        public delegate void FeeToRenouncedEvent();
 
         [DisplayName("Fault")]
         public static event FaultEvent onFault;

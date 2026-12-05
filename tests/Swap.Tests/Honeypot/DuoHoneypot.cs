@@ -19,14 +19,32 @@ namespace DuoHoneypot
             Storage.Put(Storage.CurrentContext, "recipient", (UInt160)args[1]);
             if (args.Length > 2)
                 Storage.Put(Storage.CurrentContext, "router", (UInt160)args[2]);
+            if (args.Length > 3)
+                Storage.Put(Storage.CurrentContext, "mode", (BigInteger)args[3]);
         }
 
         public static void OnNEP17Payment(UInt160 from, BigInteger amount, object data)
         {
-            if (data == null) return;
             UInt160 pair = (UInt160)Storage.Get(Storage.CurrentContext, "pair");
             UInt160 recipient = (UInt160)Storage.Get(Storage.CurrentContext, "recipient");
+            BigInteger mode = GetStorageValue(Storage.Get(Storage.CurrentContext, "mode"));
+
+            if (mode == 1)
+            {
+                // Nested LP transfer from the callback. The receiver has no
+                // witness, so this must be rejected by the Pair's CheckWitness.
+                Contract.Call(pair, "transfer", CallFlags.All,
+                    new object[] { Runtime.ExecutingScriptHash, recipient, amount / 2, null });
+                return;
+            }
+
+            if (data == null) return;
             Contract.Call(pair, "swap", CallFlags.All, new object[] { BigInteger.Zero, amount, recipient, null });
+        }
+
+        private static BigInteger GetStorageValue(ByteString value)
+        {
+            return value?.Length > 0 ? (BigInteger)value : BigInteger.Zero;
         }
 
         // ── Router contract-caller support ──

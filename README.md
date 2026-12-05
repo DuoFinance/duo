@@ -18,7 +18,29 @@ The repository pins the .NET SDK in `global.json`. From the repository root, bui
 dotnet test bond2swap.sln
 ```
 
+For audit/artifact work, use the solution filter that excludes the external
+`DuoStaking` project:
+
+```sh
+dotnet test bond2swap.audit.slnf -c Release
+```
+
+The embedded NEF/manifest tests read the shared `bin/sc` output. Run the clean
+Release artifact gate before those tests so a Debug build cannot silently
+overwrite what is under test:
+
+```sh
+./scripts/build-release-artifacts.sh
+```
+
 Neo contract projects use the `neo.compiler.csharp` local tool declared in their `dotnet-tools.json` manifests.
+
+## Deployment notes
+
+- Deploy `DuoSwapFactory` with a multisig script hash as the initial setter (`_deploy` data), then verify `getSetter()` returns that multisig before any other setup.
+- `SetFeeTo` stays mutable by design; rotate it only through the multisig setter. `feeTo` may be an EOA, a multisig, or a DAO contract address — do not add an EOA-only or no-code check.
+- The multisig can permanently freeze future `SetFeeTo` calls with `RenounceFeeToSetter`; the setter remains available for `ClaimGAS`, `SetBNeo`, and other operational actions. Only renounce after `feeTo` is finalized — the freeze is one-way.
+- `SetBNeo` also stays mutable by design (it tracks the bNEO reward source) and does not touch user funds.
 
 ## License
 

@@ -149,17 +149,46 @@ public class DuoSwapPairSecurityTests
     }
 
     [Fact]
-    public void Security_Transfer_ZeroAmount_Rejected()
+    public void Security_Transfer_ZeroAmount_Accepted()
     {
         var (engine, pair, tokenA, tokenB, router) = SetupPairWithLiquidity();
-        
+
+        BigInteger ownerBalance = Invoke(engine, pair, "balanceOf", Owner).GetInteger();
+        BigInteger userBalance = Invoke(engine, pair, "balanceOf", User).GetInteger();
+
         engine.SetTransactionSigners(Neo.Network.P2P.Payloads.WitnessScope.Global, Owner);
-        
-        var ex = Assert.ThrowsAny<Exception>(() =>
-        {
-            Invoke(engine, pair, "transfer", Owner, User, BigInteger.Zero, null);
-        });
-        Assert.Contains("ASSERT", ex.Message);
+
+        var result = Invoke(engine, pair, "transfer", Owner, User, BigInteger.Zero, null);
+        Assert.True(result.GetBoolean());
+        Assert.Equal(ownerBalance, Invoke(engine, pair, "balanceOf", Owner).GetInteger());
+        Assert.Equal(userBalance, Invoke(engine, pair, "balanceOf", User).GetInteger());
+    }
+
+    [Fact]
+    public void Security_Transfer_NestedLpCallback_OnlyMovesReceivedLp()
+    {
+        var (engine, pair, tokenA, tokenB, router) = SetupPairWithLiquidity();
+
+        var (nef, manifest) = LoadContract("DuoHoneypot");
+        var receiver = DeployContract(
+            engine,
+            nef,
+            manifest,
+            new object[] { pair, User, UInt160.Zero, (BigInteger)1 });
+
+        BigInteger ownerLp = Invoke(engine, pair, "balanceOf", Owner).GetInteger();
+        Assert.True(ownerLp > 0);
+
+        engine.SetTransactionSigners(Neo.Network.P2P.Payloads.WitnessScope.Global, Owner);
+
+        var result = Invoke(engine, pair, "transfer", Owner, receiver, ownerLp / 2, null);
+        Assert.True(result.GetBoolean());
+
+        // The callback reenters transfer for the LP it just received; it cannot
+        // touch the sender's remaining balance.
+        Assert.Equal(ownerLp / 2, Invoke(engine, pair, "balanceOf", Owner).GetInteger());
+        Assert.Equal(ownerLp / 4, Invoke(engine, pair, "balanceOf", receiver).GetInteger());
+        Assert.Equal(ownerLp / 4, Invoke(engine, pair, "balanceOf", User).GetInteger());
     }
 
     [Fact]

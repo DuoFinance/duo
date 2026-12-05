@@ -161,14 +161,21 @@ namespace DuoSwapPair
         public static bool Transfer(UInt160 from, UInt160 to, BigInteger amount, object data)
         {
             Assert(from.IsValid && to.IsValid, "Invalid From Or ToAddress.");
-            Assert(amount > 0, "The parameter amount MUST be greater than 0.");
+            Assert(amount >= 0, "The parameter amount MUST be greater than or equal to 0.");
             Assert(Runtime.CheckWitness(from), "No Authorization.");
-            Assert(AssetStorage.Get(from) >= amount, "Insufficient Balance.");
-            if (from == to) return true;
 
-            AssetStorage.Reduce(from, amount);
-            AssetStorage.Increase(to, amount);
+            if (amount > 0)
+            {
+                Assert(AssetStorage.Get(from) >= amount, "Insufficient Balance.");
+                if (from == to) return true;
 
+                AssetStorage.Reduce(from, amount);
+                AssetStorage.Increase(to, amount);
+            }
+
+            // NEP-17 zero-amount transfers still emit Transfer and (when the
+            // recipient is a contract) invoke onNEP17Payment. Keep this aligned
+            // with the framework Nep17Token.Transfer semantics.
             onTransfer(from, to, amount);
 
             // Validate payable

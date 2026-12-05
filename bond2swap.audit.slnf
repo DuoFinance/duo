@@ -1,0 +1,19 @@
+{
+  "solution": {
+    "path": "bond2swap.sln",
+    "projects": [
+      "BondingCurve\\DuoBondingCurve.csproj",
+      "Launchpad\\DuoLaunchpad.csproj",
+      "SwapFactory\\DuoSwapFactory.csproj",
+      "SwapPair\\DuoSwapPair.csproj",
+      "SwapRouter\\DuoSwapRouter.csproj",
+      "tests\\BondingCurveTests\\DuoBondingCurveTests.csproj",
+      "tests\\ReentrancyAttack\\ReentrancyAttack.csproj",
+      "tests\\Swap.Tests\\DuoSwap.Tests.csproj",
+      "tests\\Swap.Tests\\Honeypot\\DuoHoneypot.csproj",
+      "tests\\Swap.Tests\\MockBNeo\\DuoMockBNeo.csproj",
+      "tests\\Swap.Tests\\TestToken\\DuoTestToken.csproj",
+      "tests\\SwapReentrancyAttack\\SwapReentrancyAttack.csproj"
+    ]
+  }
+}

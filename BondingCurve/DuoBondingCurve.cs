@@ -64,6 +64,10 @@ namespace DuoBondingCurve
             foreach (char c in symbol)
                 Assert((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_', "INVALID_SYMBOL");
             Assert(targetRaise > 0, "INVALID_TARGET");
+            // The graduation path pays the factory pair-deploy fee from raised
+            // GAS when the pair does not exist. A target at or below that fee
+            // would make the final buy revert forever, so reject it at creation.
+            Assert(targetRaise > GetDeployFee(), "TARGET_TOO_LOW");
             Assert(graduationBps >= MIN_GRADUATION_BPS && graduationBps <= MAX_GRADUATION_BPS, "INVALID_GRADUATION_BPS");
             Assert(discord == null || discord.Length <= 128, "INVALID_DISCORD_TOO_LONG");
             Assert(x == null || x.Length <= 128, "INVALID_X_TOO_LONG");
