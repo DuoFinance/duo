@@ -10,8 +10,11 @@ namespace DuoLaunchpad
     [ManifestExtra("Description", "Duo Bonding Curve Launchpad Series")]
     [SupportedStandards("NEP-17")]
     [ContractSourceCode("http://github.com/DuoFinance/Duo.git")]
-    [ContractPermission("*")]
 
+    // Do NOT add [ContractPermission("*")]: it broadens the manifest to every
+    // method on every contract, while the embedded manifest that actually
+    // deploys this token only grants onNEP17Payment. Nep17Token already
+    // carries [ContractPermission(Permission.Any, Method.OnNEP17Payment)].
     public class DuoLaunchpad : Nep17Token
     {
         #region Storage

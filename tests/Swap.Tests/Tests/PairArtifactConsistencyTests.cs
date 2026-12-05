@@ -1,25 +1,16 @@
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Xunit;
 
 namespace DuoSwap.Tests;
 
 /// <summary>
-/// Guards the Pair NEF and ABI embedded in SwapFactory against the compiled
-/// SwapPair artifacts. If Pair changes, rebuild it and synchronize the
-/// embedded NEF and manifest in DuoSwapFactory.cs.
+/// Guards the Pair NEF and full manifest embedded in SwapFactory against the
+/// compiled SwapPair artifacts. If Pair changes, rebuild it and synchronize
+/// the embedded NEF and manifest in DuoSwapFactory.cs.
 /// </summary>
 public class PairArtifactConsistencyTests
 {
-    private sealed record AbiParameter(string Name, string Type);
-    private sealed record AbiMethod(
-        string Name,
-        string Parameters,
-        string ReturnType,
-        int Offset,
-        bool Safe);
-    private sealed record AbiEvent(string Name, string Parameters);
-
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -59,7 +50,7 @@ public class PairArtifactConsistencyTests
         return matches.Select(m => Convert.ToByte(m.Value[2..], 16)).ToArray();
     }
 
-    private static JsonDocument ParseEmbeddedPairManifest(string factorySource)
+    private static JsonObject ParseEmbeddedPairManifest(string factorySource)
     {
         const string marker = "var manifest = ";
         var start = factorySource.IndexOf(marker, StringComparison.Ordinal);
@@ -76,42 +67,15 @@ public class PairArtifactConsistencyTests
         Assert.Equal(2, fragments.Length); // The manifest is split around the runtime pairName.
 
         var manifest = fragments[0] + "Pair-PLACEHOLDER" + fragments[1];
-        return JsonDocument.Parse(manifest);
+        return JsonNode.Parse(manifest)!.AsObject();
     }
 
-    private static JsonDocument LoadPairArtifactManifest()
+    private static JsonObject LoadPairArtifactManifest()
     {
         var path = Path.Combine(PairArtifactDirectory, "DuoSwapPair.manifest.json");
         Assert.True(File.Exists(path), $"Pair manifest not found at {path} — build SwapPair first");
-        return JsonDocument.Parse(File.ReadAllText(path));
+        return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
     }
-
-    private static AbiParameter[] ParseParameters(JsonElement parameters) =>
-        parameters.EnumerateArray()
-            .Select(parameter => new AbiParameter(
-                parameter.GetProperty("name").GetString()!,
-                parameter.GetProperty("type").GetString()!))
-            .ToArray();
-
-    private static string ParameterSignature(JsonElement parameters) =>
-        string.Join(",", ParseParameters(parameters).Select(p => $"{p.Name}:{p.Type}"));
-
-    private static AbiMethod[] ParseMethods(JsonElement manifest) =>
-        manifest.GetProperty("abi").GetProperty("methods").EnumerateArray()
-            .Select(method => new AbiMethod(
-                method.GetProperty("name").GetString()!,
-                ParameterSignature(method.GetProperty("parameters")),
-                method.GetProperty("returntype").GetString()!,
-                method.GetProperty("offset").GetInt32(),
-                method.GetProperty("safe").GetBoolean()))
-            .ToArray();
-
-    private static AbiEvent[] ParseEvents(JsonElement manifest) =>
-        manifest.GetProperty("abi").GetProperty("events").EnumerateArray()
-            .Select(@event => new AbiEvent(
-                @event.GetProperty("name").GetString()!,
-                ParameterSignature(@event.GetProperty("parameters"))))
-            .ToArray();
 
     [Fact]
     public void EmbeddedPairNef_MatchesSwapPairBuildOutput()
@@ -126,13 +90,20 @@ public class PairArtifactConsistencyTests
     }
 
     [Fact]
-    public void EmbeddedPairManifestAbi_MatchesSwapPairBuildOutput()
+    public void EmbeddedPairManifest_MatchesSwapPairBuildOutput()
     {
-        var factorySource = File.ReadAllText(FactorySourcePath);
-        using var embedded = ParseEmbeddedPairManifest(factorySource);
-        using var artifact = LoadPairArtifactManifest();
+        var embedded = ParseEmbeddedPairManifest(File.ReadAllText(FactorySourcePath));
+        var artifact = LoadPairArtifactManifest();
 
-        Assert.Equal(ParseMethods(artifact.RootElement), ParseMethods(embedded.RootElement));
-        Assert.Equal(ParseEvents(artifact.RootElement), ParseEvents(embedded.RootElement));
+        // The pair name is generated at deployment time; every other manifest
+        // field (groups, features, standards, full ABI, permissions, trusts,
+        // extra) must match the audited build exactly.
+        embedded.Remove("name");
+        artifact.Remove("name");
+
+        Assert.True(
+            JsonNode.DeepEquals(embedded, artifact),
+            "Embedded Pair manifest differs from SwapPair/bin/sc/DuoSwapPair.manifest.json. " +
+            "Rebuild SwapPair and sync the full manifest in DuoSwapFactory.cs.");
     }
 }

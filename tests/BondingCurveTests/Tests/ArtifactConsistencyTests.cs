@@ -1,4 +1,5 @@
-using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace DuoBondingCurveTests;
@@ -7,8 +8,9 @@ namespace DuoBondingCurveTests;
 /// Guards the hand-embedded DuoLaunchpad artifacts inside DuoBondingCurve.Helper.cs
 /// against drift from the compiled Launchpad build outputs:
 ///   1. GetLaunchpadNef() byte blob must equal Launchpad/bin/sc/DuoLaunchpad.nef.
-///   2. ABI method offsets hard-coded in BuildImmutableTokenManifest must equal
-///      the offsets in Launchpad/bin/sc/DuoLaunchpad.manifest.json.
+///   2. The full manifest built by BuildImmutableTokenManifest must equal
+///      Launchpad/bin/sc/DuoLaunchpad.manifest.json for every field except the
+///      runtime token name and deployment-specific `extra`.
 /// If either check fails, recompile Launchpad and sync the embedded copies.
 /// </summary>
 public class ArtifactConsistencyTests
@@ -41,53 +43,39 @@ public class ArtifactConsistencyTests
         Assert.True(bodyStart >= 0 && bodyEnd > bodyStart, "GetLaunchpadNef body not found");
 
         var body = helperSource[bodyStart..bodyEnd];
-        var matches = System.Text.RegularExpressions.Regex.Matches(body, @"0x[0-9a-fA-F]{2}");
+        var matches = Regex.Matches(body, @"0x[0-9a-fA-F]{2}");
         Assert.True(matches.Count > 0, "No hex bytes found in GetLaunchpadNef body");
 
         return matches.Select(m => Convert.ToByte(m.Value[2..], 16)).ToArray();
     }
 
-    private static (string name, int offset)[] ExtractEmbeddedAbiOffsets(string helperSource)
+    private static JsonObject ExtractEmbeddedManifest(string helperSource)
     {
-        // The ABI methods array lives entirely inside the C# string literal,
-        // escaped as \" in source. Extract it and unescape to plain JSON.
-        const string marker = "abi\\\":{\\\"methods\\\":[";
+        const string marker = "return \"{\\\"name\\\":\\\"";
         var start = helperSource.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(start >= 0, "abi methods array not found in BuildImmutableTokenManifest");
+        Assert.True(start >= 0, "embedded Launchpad manifest return not found in DuoBondingCurve.Helper.cs");
+        start += "return ".Length;
 
-        var arrayStart = start + marker.Length - 1; // position of '['
-        var end = helperSource.IndexOf("],\\\"events\\\"", arrayStart, StringComparison.Ordinal);
-        Assert.True(end > arrayStart, "end of abi methods array not found");
+        var end = helperSource.IndexOf(';', start);
+        Assert.True(end > start, "end of embedded Launchpad manifest return not found");
 
-        var escaped = helperSource[arrayStart..end]; // from '[' up to ']'
-        var jsonArray = escaped.Replace("\\\"", "\"");
+        var expression = helperSource[start..end];
+        var fragments = Regex.Matches(expression, @"""(?:\\.|[^""\\])*""")
+            .Select(match => match.Value[1..^1].Replace("\\\"", "\""))
+            .ToArray();
+        Assert.Equal(3, fragments.Length); // name and extra are concatenated at runtime.
 
-        using var doc = JsonDocument.Parse(jsonArray + "]");
-        var result = new List<(string, int)>();
-        foreach (var method in doc.RootElement.EnumerateArray())
-        {
-            var name = method.GetProperty("name").GetString()!;
-            var offset = method.GetProperty("offset").GetInt32();
-            result.Add((name, offset));
-        }
-        Assert.True(result.Count > 0, "no ABI methods parsed from embedded manifest");
-        return result.ToArray();
+        // The runtime name is the sale token name; `extra` carries project
+        // metadata and is compared separately (its static Sourcecode field).
+        var manifest = fragments[0] + "Launchpad-PLACEHOLDER" + fragments[1] + "{}" + fragments[2];
+        return JsonNode.Parse(manifest)!.AsObject();
     }
 
-    private static (string name, int offset)[] LoadArtifactAbiOffsets()
+    private static JsonObject LoadLaunchpadArtifactManifest()
     {
         var path = Path.Combine(FindRepoRoot(), "Launchpad", "bin", "sc", "DuoLaunchpad.manifest.json");
         Assert.True(File.Exists(path), $"Launchpad manifest not found at {path} — build Launchpad first");
-
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        var result = new List<(string, int)>();
-        foreach (var method in doc.RootElement.GetProperty("abi").GetProperty("methods").EnumerateArray())
-        {
-            var name = method.GetProperty("name").GetString()!;
-            var offset = method.GetProperty("offset").GetInt32();
-            result.Add((name, offset));
-        }
-        return result.ToArray();
+        return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
     }
 
     [Fact]
@@ -109,27 +97,36 @@ public class ArtifactConsistencyTests
     }
 
     [Fact]
-    public void EmbeddedManifestOffsets_MatchLaunchpadBuildOutput()
+    public void EmbeddedManifest_MatchesLaunchpadBuildOutput()
     {
-        var embedded = ExtractEmbeddedAbiOffsets(File.ReadAllText(HelperSourcePath));
-        var artifact = LoadArtifactAbiOffsets();
+        var helperSource = File.ReadAllText(HelperSourcePath);
+        var embedded = ExtractEmbeddedManifest(helperSource);
+        var artifact = LoadLaunchpadArtifactManifest();
+        var artifactExtra = artifact["extra"]?.AsObject();
 
-        var artifactMap = artifact.ToDictionary(m => m.name, m => m.offset);
-        var embeddedMap = embedded.ToDictionary(m => m.name, m => m.offset);
+        // The runtime name is the sale token name, and `extra` is assembled
+        // per sale (description/social links). Every security-relevant field
+        // must match exactly: groups, features, supported standards, full ABI,
+        // permissions and trusts.
+        embedded.Remove("name");
+        artifact.Remove("name");
+        embedded.Remove("extra");
+        artifact.Remove("extra");
 
-        // Every artifact method must exist in the embedded manifest with the same offset.
-        foreach (var (name, artifactOffset) in artifact)
-        {
-            Assert.True(embeddedMap.TryGetValue(name, out var embeddedOffset),
-                $"Method '{name}' present in Launchpad manifest but missing from embedded manifest.");
-            Assert.True(embeddedOffset == artifactOffset,
-                $"ABI offset drift for '{name}': embedded {embeddedOffset} vs artifact {artifactOffset}. " +
-                            "Sync BuildImmutableTokenManifest in DuoBondingCurve.Helper.cs.");
-        }
+        Assert.True(
+            JsonNode.DeepEquals(embedded, artifact),
+            "Embedded Launchpad manifest differs from Launchpad/bin/sc/DuoLaunchpad.manifest.json.\n" +
+            "Embedded:\n" + embedded.ToJsonString() + "\n" +
+            "Artifact:\n" + artifact.ToJsonString() + "\n" +
+            "Recompile Launchpad and sync BuildImmutableTokenManifest in DuoBondingCurve.Helper.cs.");
 
-        // And the embedded manifest must not invent extra methods.
-        foreach (var name in embeddedMap.Keys)
-            Assert.True(artifactMap.ContainsKey(name),
-                $"Method '{name}' present in embedded manifest but missing from Launchpad manifest.");
+        // `extra` is runtime-built; its static Sourcecode field must still
+        // match the audited build.
+        Assert.Equal(
+            "http://github.com/DuoFinance/Duo.git",
+            artifactExtra?["Sourcecode"]?.GetValue<string>());
+        Assert.Contains(
+            "\\\"Sourcecode\\\":\\\"http://github.com/DuoFinance/Duo.git\\\"",
+            helperSource);
     }
 }
