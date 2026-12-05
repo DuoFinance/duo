@@ -2,6 +2,7 @@ using System.Numerics;
 using Neo;
 using Neo.SmartContract.Framework;
 using Neo.SmartContract.Framework.Attributes;
+using Neo.SmartContract.Framework.Native;
 using Neo.SmartContract.Framework.Services;
 
 namespace DuoSwapPair
@@ -93,6 +94,29 @@ namespace DuoSwapPair
             UInt160 self = Runtime.ExecutingScriptHash;
             UInt160 token0 = Token0;
             UInt160 token1 = Token1;
+
+            // The first LP mint of a bonding-curve sale pair must go to the
+            // Bonding contract. Otherwise anyone could seed the pair through
+            // the Router before graduation and capture the migration liquidity.
+            if (TotalSupplyStorage.Get() == 0)
+            {
+                UInt160 bonding = GetBonding();
+                if (bonding != UInt160.Zero && ContractManagement.GetContract(bonding) != null)
+                {
+                    bool token0IsSale = (bool)Contract.Call(
+                        bonding, "isSaleToken", CallFlags.ReadOnly, new object[] { token0 });
+                    bool token1IsSale = (bool)Contract.Call(
+                        bonding, "isSaleToken", CallFlags.ReadOnly, new object[] { token1 });
+                    // Only the graduation pair (sale token + GAS) is restricted.
+                    // Other pairs involving the sale token remain permissionless.
+                    bool isGraduationPair =
+                        (token0 == GAS.Hash && token1IsSale) ||
+                        (token1 == GAS.Hash && token0IsSale);
+                    if (isGraduationPair)
+                        Assert(toAddress == bonding, "FIRST_MINT_ONLY_BONDING");
+                }
+            }
+
             ReservesData oldReserves = ReservePair;
 
             bool feeOn = MintProtocolFee(oldReserves);

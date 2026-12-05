@@ -46,6 +46,17 @@ namespace DuoBondingCurve
             return (SaleInfo)StdLib.Deserialize(raw);
         }
 
+        /// <summary>
+        /// Returns true when the token belongs to a sale created by this contract.
+        /// Used by the pair's first-mint guard so only the Bonding contract can
+        /// provide the first LP for a sale-token pair.
+        /// </summary>
+        [Safe]
+        public static bool IsSaleToken(UInt160 tokenHash)
+        {
+            return SaleExists(GetSale(tokenHash));
+        }
+
         [Safe]
         public static UInt160 GetFactory()
         {

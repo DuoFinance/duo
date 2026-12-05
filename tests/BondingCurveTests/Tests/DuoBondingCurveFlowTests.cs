@@ -340,6 +340,60 @@ public class DuoBondingCurveFlowTests
         }
     }
 
+    [Fact]
+    public void FirstMint_OnlyBonding_SalePair()
+    {
+        var (engine, factory, router, bonding) = Setup();
+        var gas = engine.Native.GAS.Hash;
+        engine.SetTransactionSigners(Neo.Network.P2P.Payloads.WitnessScope.Global, Owner);
+
+        var tokenHash = SetupSale(engine, factory, router, bonding, "POC", 100_000_000_000, 8000);
+
+        // Anyone can deploy the canonical pair before graduation.
+        var fee = Invoke(engine, factory, "getDeployFee").GetInteger();
+        var data = new ContractParameter(ContractParameterType.Array)
+        {
+            Value = new ContractParameter[]
+            {
+                new(ContractParameterType.Hash160) { Value = tokenHash },
+                new(ContractParameterType.Hash160) { Value = gas },
+            }
+        };
+        Invoke(engine, gas, "transfer", Owner, factory, fee, data);
+        var pair = new UInt160(Invoke(engine, factory, "getPairHash", tokenHash, gas).GetSpan());
+        Assert.NotEqual(UInt160.Zero, pair);
+
+        // The attacker buys some sale tokens and tries to seed the pair.
+        BuyTokens(engine, bonding, tokenHash, Owner, 2_000_000_000);
+        var attackerTokens = Invoke(engine, tokenHash, "balanceOf", Owner).GetInteger();
+        Assert.True(attackerTokens > 0);
+
+        bool reverted = false;
+        try
+        {
+            Invoke(engine, router, "addLiquidity", Owner, tokenHash, gas,
+                attackerTokens / 2, 1_000_000_000, 0, 0, long.MaxValue);
+        }
+        catch (Exception)
+        {
+            reverted = true;
+        }
+
+        Assert.True(reverted, "attacker first mint via Router must revert");
+        Assert.Equal(BigInteger.Zero, Invoke(engine, pair, "totalSupply").GetInteger());
+
+        // Graduation must still work and the Bonding must own/burn the first LP.
+        BuyTokens(engine, bonding, tokenHash, Owner, 100_000_000_000 * 10);
+        var sale = getSale(engine, bonding, tokenHash);
+        Assert.True(sale.Graduated, "sale should graduate");
+
+        var supply = Invoke(engine, pair, "totalSupply").GetInteger();
+        var burned = Invoke(engine, pair, "balanceOf", UInt160.Zero).GetInteger();
+        Assert.True(supply > 0);
+        Assert.Equal(supply, burned);
+        Assert.Equal(BigInteger.Zero, Invoke(engine, pair, "balanceOf", Owner).GetInteger());
+    }
+
     private static UInt160 SetupSale(TestEngine engine, UInt160 factory, UInt160 router,
         UInt160 bondingCurve,
         string symbol,
