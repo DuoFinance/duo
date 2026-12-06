@@ -18,7 +18,10 @@ namespace DuoSwapFactory
         private const string BONDING_KEY = "Bonding";
         private const string GOVERNANCE_KEY = "GovernanceToken";
         private const string BNEO_KEY = "BNeo";
+        private const string PAIR_COUNT_KEY = "PairCount";
+        private const int MAX_PAIRS_PAGE = 50;
         private static readonly byte[] PAIR_PREFIX = new byte[] { 0x01 };
+        private static readonly byte[] PAIR_INDEX_PREFIX = new byte[] { 0x02 };
         #endregion
 
         #region Deploy

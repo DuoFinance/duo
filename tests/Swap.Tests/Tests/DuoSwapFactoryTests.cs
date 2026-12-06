@@ -219,6 +219,55 @@ public class DuoSwapFactoryTests
     }
 
     [Fact]
+    public void Factory_GetPairCount_TracksStoredPairs()
+    {
+        var (engine, factory, _, tokenA, tokenB) = DeployCore();
+
+        Assert.Equal(0, Invoke(engine, factory, "getPairCount").GetInteger());
+
+        DeployPair(engine, factory, tokenA, tokenB);
+
+        Assert.Equal(1, Invoke(engine, factory, "getPairCount").GetInteger());
+    }
+
+    [Fact]
+    public void Factory_GetAllPairsHashPaginated_Paginates()
+    {
+        var (engine, factory, _, tokenA, tokenB) = DeployCore();
+
+        DeployPair(engine, factory, tokenA, tokenB);
+
+        var first = Invoke(engine, factory, "getAllPairsHashPaginated", 0, 1) as Neo.VM.Types.Array;
+        Assert.NotNull(first);
+        Assert.Single(first);
+
+        var pastEnd = Invoke(engine, factory, "getAllPairsHashPaginated", 1, 1) as Neo.VM.Types.Array;
+        Assert.NotNull(pastEnd);
+        Assert.Empty(pastEnd);
+
+        var maxPage = Invoke(engine, factory, "getAllPairsHashPaginated", 0, 50) as Neo.VM.Types.Array;
+        Assert.NotNull(maxPage);
+        Assert.Single(maxPage);
+
+        var legacy = Invoke(engine, factory, "getAllPairsHash") as Neo.VM.Types.Array;
+        Assert.NotNull(legacy);
+        Assert.Single(legacy);
+    }
+
+    [Fact]
+    public void Factory_GetAllPairsHashPaginated_RejectsInvalidPage()
+    {
+        var (engine, factory, _, _, _) = DeployCore();
+
+        Assert.ThrowsAny<Exception>(() =>
+            Invoke(engine, factory, "getAllPairsHashPaginated", -1, 1));
+        Assert.ThrowsAny<Exception>(() =>
+            Invoke(engine, factory, "getAllPairsHashPaginated", 0, 0));
+        Assert.ThrowsAny<Exception>(() =>
+            Invoke(engine, factory, "getAllPairsHashPaginated", 0, 51));
+    }
+
+    [Fact]
     public void Factory_DeployPair_WithoutRouter_Fails()
     {
         var engine = CreateEngine();

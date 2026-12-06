@@ -361,6 +361,14 @@ namespace DuoSwapFactory
             Assert(value == null || value.Length == 0, "Exchange Already Existed.");
 
             StoragePut(key, pairHash);
+
+            // Append-only pair index. GetAllPairsHash used to scan the whole
+            // pair map, which made its result size unbounded and made deep
+            // pages O(offset). Indexed pages are O(limit) and need no cursor.
+            int pairCount = GetPairCount();
+            StoragePut(GetPairIndexKey(pairCount), (ByteString)key);
+            StoragePut(PAIR_COUNT_KEY, (ByteString)(BigInteger)(pairCount + 1));
+
             onStorePair(tokenA, tokenB, pairHash);
         }
         #endregion
@@ -377,6 +385,11 @@ namespace DuoSwapFactory
             return StorageGet(GetPairKey(tokenA, tokenB));
         }
 
+        /// <summary>
+        /// Returns every pair by scanning the pair map. This is the original,
+        /// battle-tested path and is kept as an independent fallback; new
+        /// callers should use GetAllPairsHashPaginated.
+        /// </summary>
         [Safe]
         public static TradingPair[] GetAllPairsHash()
         {
@@ -400,6 +413,77 @@ namespace DuoSwapFactory
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Total number of pairs ever stored. Pair entry points never delete.
+        /// </summary>
+        [Safe]
+        public static int GetPairCount()
+        {
+            var raw = StorageGet(PAIR_COUNT_KEY);
+            return raw == null ? 0 : (int)(BigInteger)raw;
+        }
+
+        /// <summary>
+        /// Returns one page of pairs. The append-only index makes this O(limit),
+        /// so deep pages cannot exhaust the VM by scanning the whole pair map.
+        /// </summary>
+        [Safe]
+        public static TradingPair[] GetAllPairsHashPaginated(int offset, int limit)
+        {
+            Assert(offset >= 0, "BAD_OFFSET");
+            Assert(limit > 0 && limit <= MAX_PAIRS_PAGE, "BAD_LIMIT");
+
+            int pairCount = GetPairCount();
+            if (offset >= pairCount)
+            {
+                return new TradingPair[0];
+            }
+
+            int take = limit;
+            if (offset + take > pairCount)
+            {
+                take = pairCount - offset;
+            }
+
+            var result = new TradingPair[0];
+            for (int i = 0; i < take; i++)
+            {
+                Append(result, ReadPairAt(offset + i));
+            }
+            return result;
+        }
+
+        private static TradingPair ReadPairAt(int index)
+        {
+            var pairKey = StorageGet(GetPairIndexKey(index));
+            Assert(pairKey != null && pairKey.Length == 41, "PAIR_INDEX_MISSING");
+
+            var pairHash = StorageGet(pairKey);
+            Assert(pairHash != null, "PAIR_HASH_MISSING");
+
+            var pairKeyBytes = (byte[])pairKey;
+            var tokenA = pairKeyBytes.Last(40).Take(20);
+            var tokenB = pairKeyBytes.Last(20);
+            return new TradingPair()
+            {
+                TokenA = (UInt160)tokenA,
+                TokenB = (UInt160)tokenB,
+                Pair = (UInt160)pairHash,
+            };
+        }
+
+        private static byte[] GetPairIndexKey(int index)
+        {
+            return new byte[]
+            {
+                PAIR_INDEX_PREFIX[0],
+                (byte)(index >> 24),
+                (byte)(index >> 16),
+                (byte)(index >> 8),
+                (byte)index,
+            };
         }
 
         /// <summary>
