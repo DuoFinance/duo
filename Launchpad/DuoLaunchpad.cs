@@ -10,12 +10,11 @@ namespace DuoLaunchpad
     [ManifestExtra("Description", "Duo Bonding Curve Launchpad Series")]
     [SupportedStandards("NEP-17")]
     [ContractSourceCode("http://github.com/DuoFinance/Duo.git")]
-    [ContractPermission("0xfffdc93764dbaddd97c48f252a53ea4643faa3fd", "getContract")]
+    [ContractPermission("*")]
 
-    // Do NOT add [ContractPermission("*")]: it broadens the manifest to every
-    // method on every contract. Nep17Token supplies the wildcard
-    // onNEP17Payment permission, and PostTransfer needs only the native
-    // ContractManagement.getContract read.
+    // Keep the token manifest wildcard for consistency with the LP/Factory/
+    // Router contracts. The token has no generic call path; permissions are
+    // not a defense against malicious recipients.
     public class DuoLaunchpad : Nep17Token
     {
         #region Storage

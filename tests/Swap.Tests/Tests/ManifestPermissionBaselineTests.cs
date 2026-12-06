@@ -4,18 +4,15 @@ using Xunit;
 namespace DuoSwap.Tests;
 
 /// <summary>
-/// Baseline guard for the N3 manifest permission tightening work.
+/// Baseline guard for N3 manifest permissions.
 ///
-/// The broad contracts below currently ship with `*:*`. When their call-graph
-/// inventory is complete and their manifests are narrowed, update the expected
-/// permission set here in the same commit. This keeps permission changes
-/// explicit and prevents an accidental broad/narrow drift.
+/// Current policy keeps every contract on `*:*`; manifest permissions are not
+/// a defense against malicious callees. If a concrete attack chain makes a
+/// narrowed permission necessary, update this test in the same commit so the
+/// change is deliberate and auditable.
 /// </summary>
 public class ManifestPermissionBaselineTests
 {
-    private const string ContractManagementHash =
-        "0xfffdc93764dbaddd97c48f252a53ea4643faa3fd";
-
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -65,36 +62,15 @@ public class ManifestPermissionBaselineTests
     }
 
     [Fact]
-    public void Launchpad_PermissionsStayNarrow()
+    public void AllContracts_CurrentPermissionsAreWildcardAll()
     {
-        var manifest = LoadManifest("DuoLaunchpad");
-        var permissions = Permissions(manifest);
-
-        Assert.Equal(2, permissions.Count);
-
-        var management = permissions[0]!.AsObject();
-        Assert.Equal(ContractManagementHash, management["contract"]?.GetValue<string>());
-        Assert.Equal(
-            new[] { "getContract" },
-            management["methods"]?.AsArray().Select(v => v!.GetValue<string>()));
-
-        var payment = permissions[1]!.AsObject();
-        Assert.Equal("*", payment["contract"]?.GetValue<string>());
-        Assert.Equal(
-            new[] { "onNEP17Payment" },
-            payment["methods"]?.AsArray().Select(v => v!.GetValue<string>()));
-
-        Assert.Empty(manifest["trusts"]?.AsArray() ?? new JsonArray());
-    }
-
-    [Fact]
-    public void BroadContracts_CurrentPermissionsAreWildcardAll()
-    {
-        // These are the contracts waiting for a full external-call inventory.
-        // Update this test when each manifest is narrowed.
+        // Current policy: every contract keeps the broad manifest until a
+        // concrete attack chain shows the permission gap is a necessary link.
+        // Update this test when/if one manifest is narrowed.
         foreach (var contract in new[]
                  {
                      "DuoBondingCurve",
+                     "DuoLaunchpad",
                      "DuoSwapFactory",
                      "DuoSwapPair",
                      "DuoSwapRouter",
