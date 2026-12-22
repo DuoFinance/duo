@@ -66,6 +66,16 @@ namespace DuoSwapFactory
         [Safe]
         public static bool IsFeeToFrozen() => StorageGet(FEETO_FROZEN_KEY)?.Length > 0;
 
+        /// <summary>
+        /// Sets the protocol fee receiver. feeTo must be an EOA, a multisig, or
+        /// a contract that accepts native GAS NEP-17 callbacks with data=null.
+        /// Bonding pushes protocol fees with GAS.Transfer(..., null); a feeTo
+        /// contract that rejects or lacks onNEP17Payment will revert every
+        /// fee-enabled buy and sell.
+        /// SetFeeTo deliberately performs no callback probe: verify a contract
+        /// receiver first, and do not renounce feeTo until it is finalized and
+        /// tested.
+        /// </summary>
         public static bool SetFeeTo(UInt160 feeTo)
         {
             Assert(feeTo.IsValid, "Invalid Address.");
@@ -78,7 +88,9 @@ namespace DuoSwapFactory
 
         /// <summary>
         /// Permanently freezes SetFeeTo. The setter remains available for
-        /// ClaimGAS / SetBNeo and other operational actions.
+        /// ClaimGAS / SetBNeo and other operational actions. Before calling,
+        /// confirm feeTo accepts native GAS callbacks (see SetFeeTo); freezing
+        /// with an incompatible feeTo can permanently block fee-enabled trades.
         /// </summary>
         public static bool RenounceFeeToSetter()
         {

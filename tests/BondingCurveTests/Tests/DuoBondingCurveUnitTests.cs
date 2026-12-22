@@ -203,8 +203,26 @@ public class DuoBondingCurveUnitTests
     {
         BigInteger deployFee = Invoke(_engine, _bondingCurveHash, "getDeployFee").GetInteger();
         var exception = Record.Exception(() =>
-            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee + 1, 8000, "", "", "", ""));
+            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee + deployFee / 100 + 1, 8000, "", "", "", ""));
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public void CreateSale_TargetWithoutBuffer_Faults()
+    {
+        BigInteger deployFee = Invoke(_engine, _bondingCurveHash, "getDeployFee").GetInteger();
+        var exception = Record.Exception(() =>
+            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee + 1, 8000, "", "", "", ""));
+        Assert.NotNull(exception);
+    }
+
+    [Fact]
+    public void CreateSale_TargetAtBufferedThreshold_Faults()
+    {
+        BigInteger deployFee = Invoke(_engine, _bondingCurveHash, "getDeployFee").GetInteger();
+        var exception = Record.Exception(() =>
+            Invoke(_engine, _bondingCurveHash, "createSale", "TestToken", "TST", deployFee + deployFee / 100, 8000, "", "", "", ""));
+        Assert.NotNull(exception);
     }
 
     [Fact]

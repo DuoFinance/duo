@@ -38,8 +38,10 @@ Neo contract projects use the `neo.compiler.csharp` local tool declared in their
 ## Deployment notes
 
 - Deploy `DuoSwapFactory` with a multisig script hash as the initial setter (`_deploy` data), then verify `getSetter()` returns that multisig before any other setup.
-- `SetFeeTo` stays mutable by design; rotate it only through the multisig setter. `feeTo` may be an EOA, a multisig, or a DAO contract address — do not add an EOA-only or no-code check.
-- The multisig can permanently freeze future `SetFeeTo` calls with `RenounceFeeToSetter`; the setter remains available for `ClaimGAS`, `SetBNeo`, and other operational actions. Only renounce after `feeTo` is finalized — the freeze is one-way.
+- `SetFeeTo` stays mutable by design; rotate it only through the multisig setter. `feeTo` may be an EOA, a multisig, or a DAO contract address — do not add an EOA-only or no-code check. **The receiver MUST accept native GAS NEP-17 callbacks with `data = null`. Never set `feeTo` to a contract that rejects GAS or lacks `onNEP17Payment`: Bonding pushes fees with `GAS.Transfer(..., null)`, so an incompatible `feeTo` reverts every fee-enabled buy and sell. Verify the receiver first; `SetFeeTo` deliberately does not probe with a callback.**
+- The multisig can permanently freeze future `SetFeeTo` calls with `RenounceFeeToSetter`; the setter remains available for `ClaimGAS`, `SetBNeo`, and other operational actions. Only renounce after `feeTo` is finalized and its GAS callback compatibility has been verified — the freeze is one-way and a bad frozen `feeTo` can permanently block fee-enabled bonding trades.
+- Bonding refunds are push transfers, not pull claims: contract buyers must accept native GAS callbacks with `data = null`. Callback rejection is unsupported and reverts the whole trade; there is intentionally no claim entry point.
+- `CreateSale` requires `targetRaise > deployFee + deployFee / 100` (1% buffer, integer floor) to cover virtual-reserve/curve rounding so graduation can always pay the pair deploy fee.
 - `SetBNeo` also stays mutable by design (it tracks the bNEO reward source) and does not touch user funds.
 
 ## License

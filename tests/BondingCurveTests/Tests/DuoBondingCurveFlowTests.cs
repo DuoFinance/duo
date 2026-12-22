@@ -394,6 +394,25 @@ public class DuoBondingCurveFlowTests
         Assert.Equal(BigInteger.Zero, Invoke(engine, pair, "balanceOf", Owner).GetInteger());
     }
 
+    [Fact]
+    public void Flow_BufferedMinimumTarget_GraduatesAndCoversDeployFee()
+    {
+        var (engine, factory, router, bonding) = Setup();
+        var gas = engine.Native.GAS.Hash;
+        var deployFee = Invoke(engine, factory, "getDeployFee").GetInteger();
+        var minimumTarget = deployFee + deployFee / 100 + 1;
+        var tokenHash = SetupSale(engine, factory, router, bonding, "MIN", minimumTarget, 9999);
+
+        BuyTokens(engine, bonding, tokenHash, Owner, 2_000_000_000);
+
+        var sale = getSale(engine, bonding, tokenHash);
+        Assert.True(sale.Graduated, "sale should graduate at the buffered minimum target");
+        Assert.True(sale.GASRaised > deployFee,
+            $"GASRaised ({sale.GASRaised}) must cover deployFee ({deployFee})");
+        var pair = new UInt160(Invoke(engine, factory, "getPairHash", tokenHash, gas).GetSpan());
+        Assert.NotEqual(UInt160.Zero, pair);
+    }
+
     private static UInt160 SetupSale(TestEngine engine, UInt160 factory, UInt160 router,
         UInt160 bondingCurve,
         string symbol,

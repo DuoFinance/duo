@@ -65,9 +65,14 @@ namespace DuoBondingCurve
                 Assert((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_', "INVALID_SYMBOL");
             Assert(targetRaise > 0, "INVALID_TARGET");
             // The graduation path pays the factory pair-deploy fee from raised
-            // GAS when the pair does not exist. A target at or below that fee
-            // would make the final buy revert forever, so reject it at creation.
-            Assert(targetRaise > GetDeployFee(), "TARGET_TOO_LOW");
+            // GAS when the pair does not exist. Virtual reserves and the curve
+            // math round down, so the GAS actually raised at the cap can be
+            // slightly below targetRaise (worst case ~1/9998 of targetRaise at
+            // 9999 bps). Require a 1% buffer above the deploy fee so the final
+            // buy can always cover the pair deploy fee and graduate.
+            BigInteger deployFee = GetDeployFee();
+            BigInteger minimumTargetRaise = deployFee + deployFee / 100;
+            Assert(targetRaise > minimumTargetRaise, "TARGET_TOO_LOW");
             Assert(graduationBps >= MIN_GRADUATION_BPS && graduationBps <= MAX_GRADUATION_BPS, "INVALID_GRADUATION_BPS");
             Assert(discord == null || discord.Length <= 128, "INVALID_DISCORD_TOO_LONG");
             Assert(x == null || x.Length <= 128, "INVALID_X_TOO_LONG");
@@ -271,14 +276,12 @@ namespace DuoBondingCurve
                 BigInteger excess = gasAmount - actualGas;
                 if (excess > 0)
                 {
-                    try
-                    {
-                        GAS.Transfer(Runtime.ExecutingScriptHash, buyer, excess, null);
-                    }
-                    catch
-                    {
-                        // refund failure is non-blocking
-                    }
+                    // Refund is a push GAS transfer. Contract buyers must accept
+                    // a native GAS NEP-17 callback with data=null; callback
+                    // rejection is intentionally unsupported and reverts the
+                    // whole buy. There is no pull/claim refund entry point.
+                    bool refundOk = GAS.Transfer(Runtime.ExecutingScriptHash, buyer, excess, null);
+                    Assert(refundOk, "REFUND_FAILED");
                 }
             }
 
@@ -295,16 +298,14 @@ namespace DuoBondingCurve
                 new object[] { Runtime.ExecutingScriptHash, buyer, tokens, null });
             Assert(ok, "TRANSFER_FAILED");
 
-            // Fee failure is non-blocking (same policy as refund): do not revert the trade.
+            // Protocol fee is pushed to feeTo. feeTo must accept a native GAS
+            // NEP-17 callback with data=null; a rejecting/incompatible feeTo
+            // reverts every fee-enabled trade. SetFeeTo's operational notes
+            // require verifying the receiver before setting it.
             if (feeOn && fee > 0)
             {
-                try
-                {
-                    GAS.Transfer(Runtime.ExecutingScriptHash, feeTo, fee, null);
-                }
-                catch
-                {
-                }
+                bool feeOk = GAS.Transfer(Runtime.ExecutingScriptHash, feeTo, fee, null);
+                Assert(feeOk, "FEE_TRANSFER_FAILED");
             }
 
             // Graduation is defined by the configured token allocation cap.
@@ -368,16 +369,12 @@ namespace DuoBondingCurve
             sale.TokensSold -= tokenAmount;
             sale.GASRaised -= gasReturn;
 
-            // Fee failure is non-blocking: seller payout must still succeed.
+            // Same push-fee requirement as ProcessBuy: feeTo must accept GAS
+            // callbacks with data=null; fee transfer failure reverts the sell.
             if (feeOn && fee > 0)
             {
-                try
-                {
-                    GAS.Transfer(Runtime.ExecutingScriptHash, feeTo, fee, null);
-                }
-                catch
-                {
-                }
+                bool feeOk = GAS.Transfer(Runtime.ExecutingScriptHash, feeTo, fee, null);
+                Assert(feeOk, "FEE_TRANSFER_FAILED");
             }
 
             bool ok = GAS.Transfer(Runtime.ExecutingScriptHash, seller, userGas, null);
